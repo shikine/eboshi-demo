@@ -36,10 +36,16 @@
   const S = { tab: 'line', filter: 'all', doc: null, docHtml: '', chat: [], draw: null, costShio: '大泉汐', cost: '', page: 13 };
 
   // 開き方による違い
-  // ・パソコンで serve.py から開いたとき（localhost）だけ、規約集と原本画像を読む。ネットに置いた公開版には載せない（公開範囲は議員会で決める）。
+  // ・パソコンで serve.py から開いたとき（localhost）は、規約集と原本画像をそのまま読む。
+  // ・ネットの公開版では、規約集と原本画像は合言葉で暗号化して k/ に置いてある（../build_private.mjs）。
+  //   規約タブで合言葉を入れた端末だけが読める（その端末が覚える）。区民への公開範囲は議員会で決める。
+  //   localhost でも ?enc=1 を付けると公開版と同じ動き（試験用）。
   // ・LINE の中（公式アカウントのメニュー）から開いたときは、本物のトーク画面があるので「LINE」タブを隠す。?tab= で最初の画面を選ぶ。
   const PARAMS = new URLSearchParams(location.search);
-  const HAS_KIYAKU = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname) && PARAMS.get('enc') !== '1';
+  const PASS_KEY = 'eboshi-kiyaku-pass';
+  const K = { state: LOCAL ? 'open' : 'locked', err: '', key: null, idx: null, files: null, url: null };
+  const hasKiyaku = () => K.state === 'open';
   const IN_LINE = /\bLine\//i.test(navigator.userAgent) || PARAMS.get('from') === 'line';
   const TABS = ['line', 'yotei', 'toban', 'map', 'hatake', 'kiyaku'].filter(t => !(IN_LINE && t === 'line'));
   const isOfficer = () => store.role !== 'resident';
@@ -119,7 +125,7 @@
       <div class="msg me"><span class="time">既読</span><div class="bubble">${esc(q)}</div></div>
       <div class="msg"><div class="ava">烏</div><div class="bubble">${a ? `${a.a}
         <div class="q">「${esc(a.quote)}」</div>
-        <div class="src">${esc(a.src)}${HAS_KIYAKU ? `　<button class="linkish" data-act="page" data-p="${a.page}">原本を見る</button>` : ''}</div>
+        <div class="src">${esc(a.src)}${hasKiyaku() ? `　<button class="linkish" data-act="page" data-p="${a.page}">原本を見る</button>` : ''}</div>
         <div class="ref">※参考です。正式な判断は議員会（規約第40条）。</div>` :
         'デモでは「総会の成立」「公民館の時間」「80歳の作業免除」の3つだけ答えます。本番はAIが規約集を調べて、条文と原本のページを付けて答えます。'}</div></div>`;
     return `<div class="line-screen">
@@ -358,10 +364,14 @@
       return `<button class="ghost small back" data-act="docBack">← 規約の一覧へ</button>
         <div class="md" id="doc">${S.docHtml || '<p class="sub">読み込み中…</p>'}</div>`;
     }
-    const kiyakuList = HAS_KIYAKU
+    const kiyakuList = hasKiyaku()
       ? `<p class="sub">原本PDF（スキャン）を書き起こしたもの。ページ番号を押すと原本の画像が開きます。</p>
       <div class="doc-list">${D.docs.map(d => `<button data-act="doc" data-file="${esc(d.file)}"><span class="no">${d.file.slice(0, 2)}</span>${esc(d.title)}</button>`).join('')}</div>`
-      : `<div class="lock">このネット公開版には、規約集の本文と原本の画像を載せていません。区民に公開するか・外部にも出すかを議員会で決めてから載せます。本番では、ここで規約集を読み、ページ番号から原本の画像を開けます。</div>
+      : `<div class="lock">このネット公開版では、規約集の本文と原本の画像を暗号化して置いています。合言葉を入れた端末だけで読めます（区民への公開範囲は議員会で決めます）。</div>
+      ${K.state === 'checking' ? '<p class="sub">合言葉を確かめています…</p>' : `<form id="pass-form" class="row" style="margin-top:8px">
+        <input type="text" id="pass-in" placeholder="合言葉" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button class="btn small" type="submit">開く</button></form>`}
+      ${K.err ? `<p class="err">${esc(K.err)}</p>` : ''}
       <div class="doc-list" style="margin-top:8px">${D.docs.map(d => `<button data-act="noKiyaku"><span class="no">${d.file.slice(0, 2)}</span>${esc(d.title)}</button>`).join('')}</div>`;
     return `<h2>規約・様式</h2>
       <h3>規約集</h3>
@@ -370,24 +380,72 @@
       <div class="card"><p class="sub" style="margin-top:0">規約には額が書かれていません。総会のあとに役員が入れておくと、質問ボットも答えられます。</p>
       <table class="t"><tr><th>項目</th><th>額</th><th>根拠</th></tr>
       ${D.decisions.map(([k, b]) => `<tr><td>${esc(k)}</td><td class="sub">総会資料から入力</td><td class="sub">${esc(b)}</td></tr>`).join('')}</table></div>
-      ${HAS_KIYAKU ? `<h3>原本の画像</h3>
+      ${hasKiyaku() ? `<h3>原本の画像</h3>
       <div class="row"><input type="number" id="pg-no" min="1" max="87" value="${S.page}" style="width:90px"><button class="ghost small" data-act="pageGo">ページを開く</button></div>` : ''}
       <h3>様式</h3>
-      <div class="doc-list">${['委任状（総会を欠席するとき）', '入区の誓約書・同意書', '公民館の使用申込', '役員の辞退届'].map(t => `<button data-act="form">${esc(t)}</button>`).join('')}</div>`;
+      <div class="doc-list">${['委任状（総会を欠席するとき）', '入区の誓約書・同意書', '公民館の使用申込', '役員の辞退届'].map(t => `<button data-act="form">${esc(t)}</button>`).join('')}</div>
+      ${!LOCAL && hasKiyaku() ? `<p class="sub" style="margin-top:14px">この端末は合言葉を覚えています。人に端末を渡すときは <button class="linkish" data-act="forgetPass">この端末の合言葉を消す</button></p>` : ''}`;
   }
+
+  // 公開版の規約集：k/ の暗号文を合言葉で開く（形式は ../build_private.mjs の頭に書いてある）
+  const normPass = s => s.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const b64bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  async function fetchBin(name, opt) {
+    const r = await fetch(`k/${name}.bin`, opt);
+    if (!r.ok) throw new Error(`k/${name}.bin が読めません（${r.status}）`);
+    return new Uint8Array(await r.arrayBuffer());
+  }
+  const openBin = (key, name, buf) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.subarray(0, 12), additionalData: new TextEncoder().encode(name) }, key, buf.subarray(12));
+  async function unlock(pass, fromStore) {
+    K.state = 'checking'; K.err = '';
+    if (S.tab === 'kiyaku') render(false);
+    try {
+      if (!window.crypto || !crypto.subtle) throw new Error('このブラウザでは暗号を開けません');
+      const r = await fetch('k/index.json', { cache: 'no-cache' });
+      if (!r.ok) throw new Error(`k/index.json が読めません（${r.status}）`);
+      K.idx = await r.json();
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(normPass(pass)), 'PBKDF2', false, ['deriveKey']);
+      const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b64bytes(K.idx.salt), iterations: K.idx.iter }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      const buf = await fetchBin('docs', { cache: 'no-cache' });
+      let pt;
+      try { pt = await openBin(key, 'docs', buf); } catch (e) { throw Object.assign(new Error('合言葉が違います'), { wrong: true }); }
+      K.files = JSON.parse(new TextDecoder().decode(pt)).files;
+      K.key = key; K.state = 'open';
+      localStorage.setItem(PASS_KEY, pass);
+      if (!fromStore) toast('規約集を開きました。この端末は合言葉を覚えます');
+    } catch (e) {
+      K.state = 'locked';
+      if (e.wrong && fromStore) { localStorage.removeItem(PASS_KEY); K.err = '合言葉が変わりました。新しい合言葉を入れてください'; }
+      else K.err = e.message;
+    }
+    if (S.tab === 'kiyaku' || S.tab === 'line') render(false);
+  }
+  function forgetPass() {
+    localStorage.removeItem(PASS_KEY);
+    Object.assign(K, { state: 'locked', err: '', key: null, files: null });
+    S.doc = null; render(true);
+    toast('この端末の合言葉を消しました');
+  }
+
   async function openDoc(file) {
     S.doc = file; S.docHtml = '';
     render(true);
     try {
-      const r = await fetch('/' + encodeURIComponent('規約集') + '/' + encodeURIComponent(file));
-      if (!r.ok) throw new Error(r.status);
-      const md = await r.text();
+      let md;
+      if (LOCAL) {
+        const r = await fetch('/' + encodeURIComponent('規約集') + '/' + encodeURIComponent(file));
+        if (!r.ok) throw new Error(r.status);
+        md = await r.text();
+      } else {
+        md = K.files && K.files[file];
+        if (md == null) throw new Error('この文書は暗号化した規約集に入っていません');
+      }
       let html = window.marked ? window.marked.parse(md, { breaks: true }) : `<pre>${esc(md)}</pre>`;
       html = html.replace(/p\.(\d{1,2})(?:([–\-〜~])(\d{1,2}))?/g, (all, a, sep, b) =>
         `p.<a class="pg" role="button" tabindex="0" title="原本 p.${a} を開く" data-act="page" data-p="${a}">${a}</a>` + (b ? `${sep}<a class="pg" role="button" tabindex="0" title="原本 p.${b} を開く" data-act="page" data-p="${b}">${b}</a>` : ''));
       S.docHtml = html;
     } catch (e) {
-      S.docHtml = `<p>規約集を読み込めませんでした（${esc(e.message)}）。serve.py から開いているか確かめてください。</p>`;
+      S.docHtml = `<p>規約集を読み込めませんでした（${esc(e.message)}）。${LOCAL ? 'serve.py から開いているか確かめてください。' : ''}</p>`;
     }
     if (S.tab === 'kiyaku' && S.doc === file) render(true);
   }
@@ -397,13 +455,31 @@
       if (/\.md$/.test(href)) { a.dataset.act = 'doc'; a.dataset.file = href.split('/').pop(); a.removeAttribute('href'); a.style.cursor = 'pointer'; a.style.textDecoration = 'underline'; }
     });
   }
-  function openPage(n) {
+  async function openPage(n) {
+    if (!hasKiyaku()) return toast('規約タブで合言葉を入れると原本を見られます');
     n = Math.max(1, Math.min(87, n | 0));
     S.page = n;
-    const f = `p${String(n).padStart(3, '0')}.png`;
-    openSheet(`<h2>原本 PDF p.${n}</h2>
-      <div class="row" style="margin-bottom:8px"><button class="ghost small" data-act="page" data-p="${n - 1}">← 前</button><span class="grow"></span><button class="ghost small" data-act="page" data-p="${n + 1}">次 →</button></div>
-      <img class="page-img" alt="原本 p.${n}" src="/${encodeURIComponent('原本画像')}/${f}" onerror="this.replaceWith(Object.assign(document.createElement('p'),{textContent:'このページは白紙です（画像なし）。',className:'sub'}))">`);
+    const name = `p${String(n).padStart(3, '0')}`;
+    const blank = '<p class="sub">このページは白紙です（画像なし）。</p>';
+    const head = `<h2>原本 PDF p.${n}</h2>
+      <div class="row" style="margin-bottom:8px"><button class="ghost small" data-act="page" data-p="${n - 1}">← 前</button><span class="grow"></span><button class="ghost small" data-act="page" data-p="${n + 1}">次 →</button></div>`;
+    if (LOCAL) {
+      openSheet(head + `<img class="page-img" alt="原本 p.${n}" src="/${encodeURIComponent('原本画像')}/${name}.png" onerror="this.replaceWith(Object.assign(document.createElement('p'),{textContent:'このページは白紙です（画像なし）。',className:'sub'}))">`);
+      return;
+    }
+    if (!K.idx.pages.includes(n)) return openSheet(head + blank);
+    openSheet(head + '<div id="page-box"><p class="sub">原本を開いています…</p></div>');
+    try {
+      const pt = await openBin(K.key, name, await fetchBin(name));
+      if (S.page !== n || $('#sheet').hidden) return;
+      if (K.url) URL.revokeObjectURL(K.url);
+      K.url = URL.createObjectURL(new Blob([pt], { type: 'image/png' }));
+      const box = $('#page-box');
+      if (box) box.innerHTML = `<img class="page-img" alt="原本 p.${n}" src="${K.url}">`;
+    } catch (e) {
+      const box = $('#page-box');
+      if (box && S.page === n) box.innerHTML = `<p class="err">原本を開けませんでした（${esc(e.message || '復号できません')}）</p>`;
+    }
   }
 
   // ---------- シートとお知らせ ----------
@@ -613,7 +689,8 @@
     page: el => openPage(+el.dataset.p),
     pageGo: () => openPage(+$('#pg-no').value),
     form: () => toast('本番では印刷できる様式（PDF）を置きます。デモでは準備中'),
-    noKiyaku: () => toast('公開版には本文を載せていません（議員会で公開範囲を決めてから）'),
+    noKiyaku: () => { toast('上の欄に合言葉を入れると読めます'); const i = $('#pass-in'); if (i) i.focus(); },
+    forgetPass,
     register: openRegister,
     pending: openPending,
     approve: el => { store.approved.push(+el.dataset.i); save(); openPending(); renderSettingsExtra(); },
@@ -675,6 +752,13 @@
     if (f) { e.preventDefault(); f(el); }
   });
   document.addEventListener('submit', e => {
+    if (e.target.id === 'pass-form') {
+      e.preventDefault();
+      const p = $('#pass-in').value;
+      if (normPass(p).length < 4) { K.err = '合言葉を入れてください'; return render(false); }
+      unlock(p, false);
+      return;
+    }
     if (e.target.id !== 'ask-form') return;
     e.preventDefault();
     const q = $('#ask-text').value.trim();
@@ -742,4 +826,5 @@
   }
   const first = PARAMS.get('tab');
   go(TABS.includes(first) ? first : TABS[0]);
+  if (!LOCAL && localStorage.getItem(PASS_KEY)) unlock(localStorage.getItem(PASS_KEY), true);
 })();

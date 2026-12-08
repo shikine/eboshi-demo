@@ -70,7 +70,8 @@ h3 { font-size: 16px; margin: 18px 0 8px; }
 .ghost { background: #fff; color: var(--pri); border: 1px solid var(--pri); border-radius: 10px; padding: 9px 14px; font-weight: 600; min-height: 44px; }
 .linkish { background: none; border: 0; color: var(--pri); text-decoration: underline; padding: 0; font-size: inherit; }
 .empty { color: var(--sub); text-align: center; padding: 24px 0; }
-.lock { background: #f0eee7; border: 1px dashed #b9b3a2; color: var(--sub); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+.err { color: #b3261e; font-size: 14px; margin: 6px 0 0; }
+.lock {background: #f0eee7; border: 1px dashed #b9b3a2; color: var(--sub); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
 
 .tag { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 1px 7px; color: #fff; white-space: nowrap; vertical-align: 1px; }
 .tag.all { background: var(--all); }
