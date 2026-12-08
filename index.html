@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>烏帽子区アプリ（デモ）</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <aside id="guide" aria-label="デモの見方">
+    <h1>烏帽子区アプリ<br><small>議員会説明用デモ</small></h1>
+    <p class="warn">世帯・地図の線と場所・日程・畑の区画は<b>すべて架空</b>です。規約の条文だけは規約集の書き起こしどおりです。</p>
+    <ol>
+      <li><b>LINE</b>：区の公式アカウントのトーク画面。当番のお知らせと、規約への質問の例。</li>
+      <li><b>予定</b>：1年の行事。自分の世帯に関係するものに印。</li>
+      <li><b>当番</b>：公民館清掃の輪番と申し送り、農村公園の順番。印刷して回覧板にも。</li>
+      <li><b>地図</b>：区域・組・汐・作場道・防災・畑を重ねて見る。</li>
+      <li><b>畑</b>：区有地の区画、見回りの報告、汐ごとの受益。</li>
+      <li><b>規約</b>：規約集と原本の画像、今年の決定事項。</li>
+    </ol>
+    <p>上の「見る人」を切り替えると、区民・役員・管理者で見える範囲が変わります。</p>
+  </aside>
+
+  <div id="phone">
+    <header id="top">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">烏</span>
+        <span class="t">烏帽子区</span>
+        <span class="demo-badge">デモ</span>
+      </div>
+      <button id="btn-settings" class="icon-btn" aria-label="見る人を切り替える">見る人：<b id="role-label">区民</b></button>
+    </header>
+    <div id="settings" hidden>
+      <label>見る人
+        <select id="sel-role">
+          <option value="resident">区民（登録済みの世帯）</option>
+          <option value="officer">役員</option>
+          <option value="admin">管理者</option>
+        </select>
+      </label>
+      <label>あなたの世帯
+        <select id="sel-me"></select>
+      </label>
+      <button id="btn-reset" class="ghost small">デモを最初の状態に戻す</button>
+    </div>
+
+    <main id="view" tabindex="-1"></main>
+    <div id="mapwrap" hidden>
+      <div id="map"></div>
+      <div id="map-chips" class="chips"></div>
+      <div id="map-tools"></div>
+      <div class="map-note">線と場所はすべて説明用のダミーです</div>
+    </div>
+
+    <nav id="tabs" aria-label="画面の切り替え">
+      <button data-tab="line"><i>💬</i>LINE</button>
+      <button data-tab="yotei"><i>📅</i>予定</button>
+      <button data-tab="toban"><i>🧹</i>当番</button>
+      <button data-tab="map"><i>🗺️</i>地図</button>
+      <button data-tab="hatake"><i>🌱</i>畑</button>
+      <button data-tab="kiyaku"><i>📖</i>規約</button>
+    </nav>
+  </div>
+</div>
+
+<div id="sheet-back" hidden></div>
+<section id="sheet" hidden role="dialog" aria-modal="true"></section>
+<div id="toast" hidden></div>
+<div id="print"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
