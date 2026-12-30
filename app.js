@@ -46,6 +46,7 @@
   //   localhost でも ?enc=1 を付けると公開版と同じ動き（試験用）。
   // ・LINE の中（公式アカウントのメニュー）から開いたときは、本物のトーク画面があるので「LINE」タブを隠す。?tab= で最初の画面を選ぶ。
   const PARAMS = new URLSearchParams(location.search);
+  if (PARAMS.get('view') === 'gomi') S.yoteiView = 'gomi'; // LINEメニューの「ごみの日」から開いたとき
   const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname) && PARAMS.get('enc') !== '1';
   const PASS_KEY = 'eboshi-kiyaku-pass';
   const K = { state: LOCAL ? 'open' : 'locked', err: '', key: null, idx: null, files: null, url: null, yotei: 'none' };
