@@ -23,6 +23,10 @@
   // ---------- 行事 ----------
   const Y = TODAY.getFullYear();
   const EVENTS = [...D.events(Y - 1), ...D.events(Y), ...D.events(Y + 1)];
+  // These are still the original demonstration events (LINE and duty tabs only).
+  // 実際の年間予定とごみ収集日。合言葉で開いたあとに loadYotei() が入れる（公開ファイルに平文では置かない）。
+  let REAL_SCHEDULES = {}, GOMI = [];
+  let mostRecentScheduleYear = Y;
   const evById = id => EVENTS.find(e => e.id === id);
   const featById = id => D.features.find(f => f.id === id) || store.drawn.find(f => f.id === id);
   const parcelById = id => D.parcels.find(p => p.id === id);
@@ -33,7 +37,7 @@
     save();
   }
 
-  const S = { tab: 'line', filter: 'all', doc: null, docHtml: '', chat: [], draw: null, costShio: '大泉汐', cost: '', page: 13 };
+  const S = { tab: 'yotei', filter: 'all', yoteiView: 'ku', gomiKind: 'all', gomiMonth: 'next', scheduleYear: Y, scheduleMonth: 'all', doc: null, docHtml: '', chat: [], draw: null, costShio: '大泉汐', cost: '', page: 13 };
 
   // 開き方による違い
   // ・パソコンで serve.py から開いたとき（localhost）は、規約集と原本画像をそのまま読む。
@@ -44,7 +48,7 @@
   const PARAMS = new URLSearchParams(location.search);
   const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname) && PARAMS.get('enc') !== '1';
   const PASS_KEY = 'eboshi-kiyaku-pass';
-  const K = { state: LOCAL ? 'open' : 'locked', err: '', key: null, idx: null, files: null, url: null };
+  const K = { state: LOCAL ? 'open' : 'locked', err: '', key: null, idx: null, files: null, url: null, yotei: 'none' };
   const hasKiyaku = () => K.state === 'open';
   const IN_LINE = /\bLine\//i.test(navigator.userAgent) || PARAMS.get('from') === 'line';
   const TABS = ['line', 'yotei', 'toban', 'map', 'hatake', 'kiyaku'].filter(t => !(IN_LINE && t === 'line'));
@@ -131,6 +135,7 @@
     return `<div class="line-screen">
       <div class="line-head"><span class="ava">烏</span>烏帽子区（公式アカウント）</div>
       <div class="line-body">
+        <div class="card" style="margin:10px"><b>LINEの通知は説明用サンプル</b><div class="sub">実際の配信は行いません。年間予定は「予定」タブに掲載しています。</div></div>
         ${nd ? `<div class="day"><span>${fmt(addDays(nd.date, -1))}</span></div>
         <div class="msg"><div class="ava">烏</div><div class="bubble">
           <b>【あすは公民館清掃の当番です】</b><br>${fmt(nd.date)} ${esc(nd.time)}〜 公民館<br>${dutyLines}<br>
@@ -172,61 +177,183 @@
     return null;
   }
 
-  // ---------- 予定 ----------
-  function evRow(ev) {
-    const m = concerns(ev) && ev.target !== 'all';
-    const w = ev.date.getDay();
-    return `<button class="ev ${m ? 'mine' : ''} ${ev.date < TODAY ? 'past' : ''}" data-act="ev" data-id="${ev.id}">
-      <div class="date"><div class="d">${ev.date.getDate()}</div><div class="w ${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}曜</div></div>
-      <div class="grow"><div class="ttl">${esc(ev.title)}</div>
-        <div>${targetTag(ev)} ${m ? '<span class="tag me">あなた</span>' : ''}</div>
-        <div class="sub">${esc(ev.time ? ev.time + '〜 ' : '')}${esc(placeName(ev.place))}</div></div>
+  // ---------- 予定（元資料に基づく、他タブのデモとは分離） ----------
+  const scheduleYears = () => [...new Set([Y,Y+1,...Object.keys(REAL_SCHEDULES).map(Number)])].sort((a,b)=>a-b);
+  const reiwa = y => y === 2019 ? '令和元年' : y >= 2020 ? `令和${y-2018}年` : `${y}年`;
+  function scheduleRows(y) {
+    const data = REAL_SCHEDULES[String(y)];
+    if (!data) return [];
+    const rows = data.events.map(e=>({...e, date:parseISO(e.date), kind:'行事', source:'本文', carryover:e.date.slice(0,4)!==String(y)}));
+    function special(id, title, date, extra={}) {
+      rows.push({id, title, date:parseISO(date), type:'回覧・定例', kind:'定例', time:null, status:'draft', source:'冒頭欄', basis:data.source_title, ...extra});
+    }
+    for (const series of data.recurring_rules) {
+      if(series.title==='町配布物・回覧') {
+        for(const date of series.dates) special('C-'+date,series.title,date,{type:'回覧', target:'all',audience_source:'資料の冒頭欄（対象の詳細は未記載）',
+          ...(series.confirm&&series.confirm[date]?{needs_confirmation:true,confirmation_reason:series.confirm[date]}:{})});
+      }
+      if(series.title==='区誌編纂（仮）') {
+        const count = {};
+        for(const range of series.ranges) {
+          const k = range.start+'_'+range.end;
+          count[k]=(count[k]||0)+1;
+        }
+        for(const [k,n] of Object.entries(count)) {
+          const [start,end] = k.split('_');
+          special('K-'+k,series.title,start,{type:'区誌編纂',endDate:parseISO(end),target:'related_unassigned',audience_source:'対象未記載',
+            ...(n>1?{needs_confirmation:true,confirmation_reason:'原本に同じ期間が2回記載されているため、表示は1件にまとめています。'}:{})});
+        }
+      }
+      // 日付が確定しているサロンだけを予定データの dates から載せる。
+      if(series.title==='サロン') {
+        for(const date of series.dates||[]) special('SALON-'+date,series.title,date,{type:'定例',target:'related_unassigned',audience_source:'対象未記載',detail:series.rule_text});
+      }
+    }
+    return rows.sort((a,b)=>a.date-b.date||String(a.time||'99:99').localeCompare(String(b.time||'99:99'))||a.id.localeCompare(b.id));
+  }
+  const actualAudience = e => e.source==='本文' ? (e.audience_source||'対象未記載') : (e.target==='all'?'配布・回覧':'対象未記載');
+  const scheduleDate = e => e.endDate ? `${fmt(e.date)} 〜 ${fmt(e.endDate)}` : fmt(e.date);
+  const scheduleTime = e => e.time ? `${e.time}〜` : '時刻記載なし';
+  const scheduleFilters = {
+    all: e=>true,
+    main: e=>e.source==='本文',
+    resident: e=>e.source==='本文'&&e.target==='all',
+    work: e=>e.type==='作業',
+    meeting:e=>e.type==='会議'||e.type==='事務',
+    bousai:e=>e.type==='防災',
+    relation:e=>e.source==='本文'&&e.target!=='all',
+    circulation:e=>e.type==='回覧',
+    editorial:e=>e.type==='区誌編纂',
+    review:e=>!!e.needs_confirmation,
+  };
+  const scheduleFilterLabels = [['all','すべて'],['main','行事表'],['resident','区民向け'],['work','作業'],['meeting','会議・事務'],['bousai','防災'],['relation','関係者'],['circulation','回覧'],['editorial','区誌編纂'],['review','要確認']];
+  function selectedScheduleRows() {
+    const predicate=scheduleFilters[S.filter]||scheduleFilters.all;
+    return scheduleRows(S.scheduleYear).filter(e=>
+      (S.scheduleMonth==='all'||String(e.date.getMonth()+1)===S.scheduleMonth) && predicate(e)
+    );
+  }
+  function actualRow(e) {
+    const w=e.date.getDay(), isRange=!!e.endDate;
+    return `<button class="ev actual-ev ${e.needs_confirmation?'needs-check':''}" data-act="actualEv" data-id="${esc(e.id)}">
+      <div class="date"><div class="d">${e.date.getDate()}</div><div class="w ${w===0?'sun':w===6?'sat':''}">${WD[w]}曜</div>${isRange?`<div class="w">〜${e.endDate.getDate()}日</div>`:''}</div>
+      <div class="grow"><div class="ttl">${esc(e.title)}</div>
+      <div class="schedule-tags"><span class="tag ${e.target==='all'?'all':'gray'}">${esc(e.source==='本文'?(e.target==='all'?'区民':'関係者'):e.type)}</span>${e.needs_confirmation?'<span class="tag review">要確認</span>':''}${e.carryover?'<span class="tag gray">前年</span>':''}</div>
+      <div class="sub">${esc(isRange?scheduleDate(e):(e.time?scheduleTime(e):'時刻記載なし'))}${e.owner?' · '+esc(e.owner):''}</div></div>
     </button>`;
   }
-  function renderYotei() {
-    const start = new Date(TODAY.getFullYear(), TODAY.getMonth(), 1);
-    const end = new Date(TODAY.getFullYear() + 1, TODAY.getMonth() + 1, 0);
-    const F = {
-      all: () => true, mine: e => concerns(e),
-      work: e => e.type === '作業' || e.type === '当番', meeting: e => e.type === '会議' || e.type === '事務', bousai: e => e.type === '防災',
-    };
-    const list = EVENTS.filter(e => e.date >= start && e.date <= end && visibleEv(e) && F[S.filter](e));
-    const next = EVENTS.find(e => e.date >= TODAY && visibleEv(e) && concerns(e));
-    const nextDuty = EVENTS.find(e => e.date >= TODAY && e.target === 'duty' && e.duty.includes(store.me));
-    let html = `<h2>予定</h2>`;
-    if (next) html += `<div class="card next"><div class="sub">あなたの次の予定</div><div class="big">${fmt(next.date)} ${esc(next.time)}</div>
-      <div>${esc(next.title)}</div>${nextDuty && nextDuty !== next ? `<div class="sub" style="margin-top:4px">次の当番：${fmt(nextDuty.date)} 公民館の整理清掃</div>` : ''}</div>`;
-    html += `<div class="filters">${[['all', 'すべて'], ['mine', '自分に関係'], ['work', '作業・当番'], ['meeting', '会議'], ['bousai', '防災']]
-      .map(([k, l]) => `<button class="${S.filter === k ? 'on' : ''}" data-act="filter" data-f="${k}">${l}</button>`).join('')}</div>`;
-    let cur = '';
-    list.forEach(e => {
-      const ym = `${e.date.getFullYear()}年${e.date.getMonth() + 1}月`;
-      if (ym !== cur) { cur = ym; html += `<div class="month">${ym}</div>`; }
-      html += evRow(e);
-    });
-    if (!list.length) html += `<div class="empty">この条件の予定はありません</div>`;
-    html += `<div class="row" style="margin-top:12px"><button class="ghost grow" data-act="printSchedule">1年の予定を印刷（回覧板・掲示用）</button></div>
-      <p class="sub">日付はすべて仮。本番は役員がスプレッドシートに入れた日付が出ます。${isOfficer() ? '' : '役員だけの予定（議員会・監査など）は表示していません。'}</p>`;
-    return html;
+  // 定例の時刻は予定データの months_at_HH_MM（月の配列）から作る。
+  const ruleTimes = r => { const t=Object.entries(r).filter(([k])=>/^months_at_\d+_\d+$/.test(k)).map(([k,v])=>`${v.join('・')}月 ${k.slice(10).replace('_',':')}`); return t.length?`<div class="sub">${esc(t.join(' ／ '))}</div>`:''; };
+  function ruleSummary(data) {
+    const rules=data.recurring_rules.filter(x=>x.title==='議員会'||x.title==='サロン');
+    return `<details class="card schedule-rules"><summary>定例・資料の注記</summary>
+      ${rules.map(r=>`<div class="rule-entry"><b>${esc(r.title)}</b><div class="sub">${esc(r.rule_text)}</div>${ruleTimes(r)}</div>`).join('')}
+      ${(data.display_notes||[]).map(n=>`<p class="sub">${esc(n)}</p>`).join('')}<p class="sub">日付が確定していない定例は自動生成していません。</p></details>`;
   }
-  function openEvent(id) {
-    const ev = evById(id);
-    const f = featById(ev.place);
-    const m = concerns(ev);
-    openSheet(`<h2>${esc(ev.title)}</h2>
-      <div>${targetTag(ev)} ${m && ev.target !== 'all' ? '<span class="tag me">あなた</span>' : ''}</div>
+  const passForm = () => `${K.state === 'checking' ? '<p class="sub">合言葉を確かめています…</p>' : `<form id="pass-form" class="row" style="margin-top:8px">
+        <input type="text" id="pass-in" aria-label="合言葉" placeholder="合言葉" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button class="btn small" type="submit">開く</button></form>`}
+      ${K.err ? `<p class="err">${esc(K.err)}</p>` : ''}`;
+  function renderYotei() {
+    if (K.yotei !== 'open') {
+      if (K.yotei === 'error') return `<h2>予定</h2><div class="lock">予定を読み込めませんでした。時間をおいて開き直してください。</div>`;
+      if (LOCAL || K.state === 'open') return `<h2>予定</h2><p class="sub">読み込み中…</p>`;
+      return `<h2>予定・ごみ収集日</h2><div class="lock">区の年間予定とごみ収集日は、合言葉を入れた端末だけで見られます。合言葉は「規約」と同じで、一度入れればこの端末が覚えます。</div>${passForm()}`;
+    }
+    const seg = `<div class="seg" role="group" aria-label="表示の切り替え">${[['ku', '区の予定'], ['gomi', 'ごみ収集']].map(([k, l]) => `<button class="${S.yoteiView === k ? 'on' : ''}" aria-pressed="${S.yoteiView === k}" data-act="yoteiView" data-v="${k}">${l}</button>`).join('')}</div>`;
+    return seg + (S.yoteiView === 'gomi' ? renderGomi() : renderKuYotei());
+  }
+
+  // ---------- ごみ収集 ----------
+  const GOMI_ICON = { moeru: '🔥', moenai: '🧱', shigen: '♻️', kanpura: '🥫', sodai: '🛋️' };
+  const gomiRows = () => GOMI.flatMap(g => g.kinds.flatMap(k => k.dates.map(s => ({ ...k, iso: s, date: parseISO(s) }))))
+    .sort((a, b) => a.date - b.date || a.id.localeCompare(b.id));
+  const gomiMonths = () => [...new Set(gomiRows().map(r => r.iso.slice(0, 7)))];
+  const ymLabel = ym => `${+ym.slice(0, 4)}年${+ym.slice(5)}月`;
+  const selectedGomi = () => gomiRows().filter(r => (S.gomiKind === 'all' || r.id === S.gomiKind)
+    && (S.gomiMonth === 'all' || (S.gomiMonth === 'next' ? r.date >= TODAY && r.date < addDays(TODAY, 31) : r.iso.startsWith(S.gomiMonth))));
+  const dayWord = d => { const n = Math.round((d - TODAY) / 864e5); return n === 0 ? '今日' : n === 1 ? '明日' : `${n}日後`; };
+  function gomiEndNote() {
+    const last = GOMI.map(g => g.to).sort().pop();
+    return last ? `${ymLabel(last.slice(0, 7))}までの分を載せています。その先は町の新年度の計画表が出てから追加します。` : 'ごみ収集日は未登録です。';
+  }
+  function renderGomi() {
+    const all = gomiRows(), rows = selectedGomi(), kinds = [...new Map(GOMI.flatMap(g => g.kinds).map(k => [k.id, k])).values()];
+    const first = all.find(r => r.date >= TODAY);
+    let html = `<h2>ごみ収集</h2>`;
+    if (first) html += `<div class="card next"><div class="sub">次の収集（${dayWord(first.date)}）</div><div class="big">${fmt(first.date)}</div>${all.filter(r => r.iso === first.iso).map(r => `<div>${GOMI_ICON[r.id] || ''} ${esc(r.title)}${r.time ? `　${esc(r.time)}` : ''}</div>`).join('')}</div>`;
+    html += `<div class="card"><b>種類ごとの次の日</b><table class="t">${kinds.map(k => {
+      const n = all.find(r => r.id === k.id && r.date >= TODAY);
+      return `<tr><td>${GOMI_ICON[k.id] || ''} ${esc(k.title)}</td><td>${n ? fmt(n.date) : '未登録'}</td></tr>`; }).join('')}</table></div>
+      <div class="schedule-picker card">
+        <label for="gomi-kind"><span>種類</span><select class="field" id="gomi-kind"><option value="all">すべて</option>${kinds.map(k => `<option value="${esc(k.id)}" ${S.gomiKind === k.id ? 'selected' : ''}>${esc(k.title)}</option>`).join('')}</select></label>
+        <label for="gomi-month"><span>期間</span><select class="field" id="gomi-month"><option value="next" ${S.gomiMonth === 'next' ? 'selected' : ''}>これから1か月</option><option value="all" ${S.gomiMonth === 'all' ? 'selected' : ''}>すべて</option>${gomiMonths().map(m => `<option value="${m}" ${S.gomiMonth === m ? 'selected' : ''}>${ymLabel(m)}</option>`).join('')}</select></label>
+      </div>
+      <div class="row between schedule-count"><span>${rows.length}件</span><button class="ghost small" data-act="printGomi">表示中のごみ収集日を印刷</button></div>`;
+    let group = '';
+    for (const r of rows) {
+      const ym = r.iso.slice(0, 7), w = r.date.getDay();
+      if (ym !== group) { group = ym; html += `<div class="month">${ymLabel(ym)}</div>`; }
+      html += `<div class="ev gomi ${r.date < TODAY ? 'past' : ''}"><div class="date"><div class="d">${r.date.getDate()}</div><div class="w ${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}曜</div></div>
+        <div class="grow"><div class="ttl">${GOMI_ICON[r.id] || ''} ${esc(r.title)}</div>${r.time ? `<div class="sub">${esc(r.time)}</div>` : ''}</div></div>`;
+    }
+    if (!rows.length) html += '<div class="empty">この条件の収集日はありません。</div>';
+    return html + `<details class="card schedule-rules"><summary>出し方の注意</summary>${kinds.map(k => `<div class="rule-entry"><b>${esc(k.title)}</b><div class="sub">${esc(k.note)}</div></div>`).join('')}</details>
+      <p class="sub">${gomiEndNote()}</p>${GOMI.map(g => `<p class="sub">出典：<a href="${esc(g.source_url)}" target="_blank" rel="noopener noreferrer">${esc(g.title)}</a></p>`).join('')}`;
+  }
+  function printGomi() {
+    const list = selectedGomi();
+    const scope = S.gomiMonth === 'all' ? 'すべて' : S.gomiMonth === 'next' ? `${fmt(TODAY)}から1か月` : ymLabel(S.gomiMonth);
+    $('#print').innerHTML = `<h1>烏帽子区 ごみ収集日</h1><p>${scope} ｜ ${list.length}件</p>
+      <table><tr><th>日付</th><th>種類</th><th>時間</th></tr>${list.map(r => `<tr><td>${r.date.getFullYear()}年${fmt(r.date)}</td><td>${esc(r.title)}</td><td>${esc(r.time || '地区の案内を確認')}</td></tr>`).join('')}</table>
+      <div class="foot">出典：${GOMI.map(g => esc(g.title)).join('、')}　印刷日 ${iso(TODAY)}</div>`;
+    window.print();
+  }
+
+  function renderKuYotei() {
+    const y=S.scheduleYear, data=REAL_SCHEDULES[String(y)], rows=selectedScheduleRows();
+    let html=`<h2>区の予定</h2>
+      <div class="card schedule-picker">
+        <label for="schedule-year"><span>年度（暦年）</span><select class="field" id="schedule-year">${scheduleYears().map(v=>`<option value="${v}" ${v===y?'selected':''}>${reiwa(v)}（${v}）${REAL_SCHEDULES[String(v)]?'':' 未登録'}</option>`).join('')}</select></label>
+        <label for="schedule-month"><span>月</span><select class="field" id="schedule-month"><option value="all" ${S.scheduleMonth==='all'?'selected':''}>年間すべて</option>${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${S.scheduleMonth===String(i+1)?'selected':''}>${i+1}月</option>`).join('')}</select></label>
+      </div>`;
+    if (!data) return html+`<div class="card"><b>${reiwa(y)}（${y}年）の予定表は未登録です。</b><p class="sub">前年度の日程やデモの架空日程は自動転用していません。新しい資料を登録してから表示します。</p><button class="ghost" data-act="actualYear" data-y="${mostRecentScheduleYear}">${reiwa(mostRecentScheduleYear)}の予定を見る</button></div>`;
+    const actualMain=data.events.filter(e=>e.date.startsWith(String(y))).length;
+    const carried=data.events.length-actualMain;
+    const upcoming=scheduleRows(y).find(e=>e.source==='本文'&&e.date>=TODAY&&e.target==='all'&&!e.needs_confirmation);
+    html+=`<div class="card source-card">
+      <div class="row between"><b>${esc(data.source_title)}</b><span class="tag draft">案</span></div>
+      <p class="sub">資料日：${esc(data.source_date)} ｜ 行事表 ${actualMain}件${carried?`＋前年引継ぎ${carried}件`:''}</p>
+      <div class="schedule-alert">予定表は案です。対象者や時刻の記載がない項目は補完していません。通知・出欠集計は行いません。</div>
+    </div>`;
+    if(upcoming) html+=`<div class="card next"><div class="sub">区民向けの次の掲載予定（案）</div><div class="big">${fmt(upcoming.date)} ${esc(upcoming.time||'')}</div><div>${esc(upcoming.title)}</div></div>`;
+    html+=ruleSummary(data);
+    html+=`<div class="filters">${scheduleFilterLabels.map(([k,l])=>`<button class="${S.filter===k?'on':''}" data-act="filter" data-f="${k}">${l}</button>`).join('')}</div>
+      <div class="row between schedule-count"><span>${rows.length}件</span><button class="ghost small" data-act="printSchedule">表示中の予定を印刷</button></div>`;
+    let group='';
+    for(const e of rows) {
+      const ym=`${e.date.getFullYear()}年${e.date.getMonth()+1}月${e.carryover?'（前年引継ぎ）':''}`;
+      if(ym!==group){group=ym;html+=`<div class="month">${ym}</div>`;}
+      html+=actualRow(e);
+    }
+    if(!rows.length) html+='<div class="empty">この条件の掲載予定はありません。</div>';
+    return html+`<p class="sub">出典：${esc(data.source_title)}（${esc(data.source_date)}付）。私的な手書きメモは掲載していません。</p>`;
+  }
+  function openScheduleEvent(id) {
+    const e=scheduleRows(S.scheduleYear).find(x=>x.id===id);
+    if(!e) return;
+    openSheet(`<h2>${esc(e.title)}</h2>
+      <div class="schedule-tags"><span class="tag draft">案</span>${e.needs_confirmation?'<span class="tag review">要確認</span>':''}</div>
       <dl class="kv">
-        <dt>日時</dt><dd>${ev.date.getFullYear()}年${fmt(ev.date)} ${esc(ev.time)}${ev.time ? '〜' : ''}<span class="sub">（仮）</span></dd>
-        ${f ? `<dt>場所</dt><dd>${esc(placeName(ev.place))} <button class="linkish" data-act="focus" data-id="${f.id}" data-layer="${f.layer}">地図で見る</button></dd>` : ''}
-        ${ev.bring ? `<dt>持ち物</dt><dd>${esc(ev.bring)}</dd>` : ''}
-        ${ev.detail ? `<dt>内容</dt><dd>${esc(ev.detail)}</dd>` : ''}
-        <dt>根拠</dt><dd>${esc(ev.basis)}</dd>
+        <dt>日付</dt><dd>${e.date.getFullYear()}年${esc(scheduleDate(e))}</dd>
+        <dt>時刻</dt><dd>${esc(scheduleTime(e))}</dd>
+        <dt>対象者</dt><dd>${esc(actualAudience(e))}</dd>
+        <dt>担当</dt><dd>${esc(e.owner||'記載なし')}</dd>
+        ${e.detail?`<dt>備考</dt><dd>${esc(e.detail)}</dd>`:''}
+        <dt>出典</dt><dd>${esc(e.basis||'予定表冒頭欄')}${e.source_no?`（No.${e.source_no}）`:'（冒頭欄）'}</dd>
       </dl>
-      ${ev.duty ? `<h3>当番</h3><ul class="duty-list">${ev.duty.map((h, i) => `<li class="${h === store.me ? 'me' : ''}">${i === 0 ? '★' : '・'}${esc(D.hh(h).name)}${i === 0 ? '（責任者）' : ''}${h === store.me ? ' ← あなた' : ''}</li>`).join('')}</ul>` : ''}
-      ${ev.duty && ev.duty.includes(store.me) ? `<button class="ghost" style="width:100%;margin-top:10px" data-act="swap">都合が悪い（交代をお願いする）</button>` : ''}
-      ${ev.attend ? (isOfficer()
-        ? `<h3>出欠</h3><div class="lock">出欠の記録と出不足金の集計は後の段階で作る予定（設計 3.6）。委任状の扱いを議員会で決めてから。</div>`
-        : `<h3>欠席するとき</h3><div class="lock">${/総会/.test(ev.title) ? '委任状を当日までに区長へ（規約第17条）。出せば出不足金は免除（第8条2項）。' : '欠席すると出不足金（規約第8条）。やむを得ない理由があるときは区長へ申し出て、議員会が認めれば免除（第8条3項）。満80歳の世帯は作業を免除できる（第8条2項）。'}</div>`) : ''}`);
+      ${e.needs_confirmation?`<div class="schedule-alert"><b>確認が必要です</b><div>${esc(e.confirmation_reason||'原本をご確認ください。')}</div>${e.alternative_date?`<div>冒頭欄の日付：${esc(e.alternative_date)}</div>`:''}</div>`:''}
+      <p class="sub">この予定は原本の案を転記したものです。通知・参加の割当は未確定です。</p>`);
   }
 
   // ---------- 当番 ----------
@@ -244,7 +371,7 @@
       if (ev) months.push(ev);
     }
     const h = me();
-    let html = `<h2>当番</h2><p class="sub">あなたの世帯：<b>${esc(h.name)}</b></p>
+    let html = `<h2>当番</h2><div class="lock">当番日・世帯・申し送りはデモ用の架空データです。実際の割当は未登録です。</div><p class="sub">あなたの世帯：<b>${esc(h.name)}</b></p>
       <h3>公民館の整理清掃（毎月1回・5世帯）</h3>
       <p class="sub">公民館使用規定 第7条「毎月1回5名程度とし、順番に実施する」。★は責任者（日誌を書いて次の当番へ申し送る）。</p>`;
     months.forEach(ev => {
@@ -368,10 +495,7 @@
       ? `<p class="sub">原本PDF（スキャン）を書き起こしたもの。ページ番号を押すと原本の画像が開きます。</p>
       <div class="doc-list">${D.docs.map(d => `<button data-act="doc" data-file="${esc(d.file)}"><span class="no">${d.file.slice(0, 2)}</span>${esc(d.title)}</button>`).join('')}</div>`
       : `<div class="lock">このネット公開版では、規約集の本文と原本の画像を暗号化して置いています。合言葉を入れた端末だけで読めます（区民への公開範囲は議員会で決めます）。</div>
-      ${K.state === 'checking' ? '<p class="sub">合言葉を確かめています…</p>' : `<form id="pass-form" class="row" style="margin-top:8px">
-        <input type="text" id="pass-in" placeholder="合言葉" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-        <button class="btn small" type="submit">開く</button></form>`}
-      ${K.err ? `<p class="err">${esc(K.err)}</p>` : ''}
+      ${passForm()}
       <div class="doc-list" style="margin-top:8px">${D.docs.map(d => `<button data-act="noKiyaku"><span class="no">${d.file.slice(0, 2)}</span>${esc(d.title)}</button>`).join('')}</div>`;
     return `<h2>規約・様式</h2>
       <h3>規約集</h3>
@@ -396,9 +520,25 @@
     return new Uint8Array(await r.arrayBuffer());
   }
   const openBin = (key, name, buf) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.subarray(0, 12), additionalData: new TextEncoder().encode(name) }, key, buf.subarray(12));
+  function setYotei(d) {
+    REAL_SCHEDULES = d.schedules; GOMI = d.gomi;
+    mostRecentScheduleYear = Math.max(...Object.keys(REAL_SCHEDULES).map(Number));
+    S.scheduleYear = REAL_SCHEDULES[String(Y)] ? Y : mostRecentScheduleYear;
+    K.yotei = 'open';
+  }
+  async function loadYotei(key) {
+    try {
+      if (LOCAL) {
+        const r = await fetch('/' + ['区アプリ', '予定資料（非公開）', '予定データ.json'].map(encodeURIComponent).join('/'), { cache: 'no-cache' });
+        if (!r.ok) throw new Error(r.status);
+        setYotei(await r.json());
+      } else setYotei(JSON.parse(new TextDecoder().decode(await openBin(key, 'yotei', await fetchBin('yotei', { cache: 'no-cache' })))));
+    } catch (e) { K.yotei = 'error'; }
+    if (S.tab === 'yotei') render(false);
+  }
   async function unlock(pass, fromStore) {
     K.state = 'checking'; K.err = '';
-    if (S.tab === 'kiyaku') render(false);
+    if (S.tab === 'kiyaku' || S.tab === 'yotei') render(false);
     try {
       if (!window.crypto || !crypto.subtle) throw new Error('このブラウザでは暗号を開けません');
       const r = await fetch('k/index.json', { cache: 'no-cache' });
@@ -411,18 +551,20 @@
       try { pt = await openBin(key, 'docs', buf); } catch (e) { throw Object.assign(new Error('合言葉が違います'), { wrong: true }); }
       K.files = JSON.parse(new TextDecoder().decode(pt)).files;
       K.key = key; K.state = 'open';
+      loadYotei(key);
       localStorage.setItem(PASS_KEY, pass);
-      if (!fromStore) toast('規約集を開きました。この端末は合言葉を覚えます');
+      if (!fromStore) toast('予定と規約集を開きました。この端末は合言葉を覚えます');
     } catch (e) {
       K.state = 'locked';
       if (e.wrong && fromStore) { localStorage.removeItem(PASS_KEY); K.err = '合言葉が変わりました。新しい合言葉を入れてください'; }
       else K.err = e.message;
     }
-    if (S.tab === 'kiyaku' || S.tab === 'line') render(false);
+    if (['kiyaku', 'line', 'yotei'].includes(S.tab)) render(false);
   }
   function forgetPass() {
     localStorage.removeItem(PASS_KEY);
-    Object.assign(K, { state: 'locked', err: '', key: null, files: null });
+    Object.assign(K, { state: 'locked', err: '', key: null, files: null, yotei: 'none' });
+    REAL_SCHEDULES = {}; GOMI = [];
     S.doc = null; render(true);
     toast('この端末の合言葉を消しました');
   }
@@ -520,12 +662,17 @@
     window.print();
   }
   function printSchedule() {
-    const start = new Date(TODAY.getFullYear(), TODAY.getMonth(), 1);
-    const end = new Date(TODAY.getFullYear() + 1, TODAY.getMonth() + 1, 0);
-    const list = EVENTS.filter(e => e.date >= start && e.date <= end && e.target !== 'officer');
-    printOut(`<h1>烏帽子区 行事予定（${start.getFullYear()}年${start.getMonth() + 1}月〜）</h1>
-      <table><tr><th>日付</th><th>時刻</th><th>行事</th><th>だれが</th><th>場所</th><th>持ち物</th></tr>
-      ${list.map(e => `<tr><td>${e.date.getFullYear()}年${fmt(e.date)}</td><td>${esc(e.time)}</td><td>${esc(e.title)}</td><td>${targetTag(e).replace(/<[^>]+>/g, '')}</td><td>${esc(placeName(e.place))}</td><td>${esc(e.bring || '')}</td></tr>`).join('')}</table>`);
+    const data=REAL_SCHEDULES[String(S.scheduleYear)];
+    if(!data) return toast('この年度の予定は未登録です');
+    const list=selectedScheduleRows();
+    const scope=S.scheduleMonth==='all'?'年間':S.scheduleMonth+'月';
+    $('#print').innerHTML=`<h1>烏帽子区 ${reiwa(S.scheduleYear)}予定表（案）</h1><p>${scope} ｜ ${esc(scheduleFilterLabels.find(x=>x[0]===S.filter)?.[1]||'すべて')} ｜ ${list.length}件</p>
+      <p>資料日：${esc(data.source_date)}　※案・確認用。確定通知ではありません。</p>
+      <table><tr><th>日付</th><th>時刻</th><th>内容</th><th>担当</th><th>対象</th><th>備考</th></tr>
+      ${list.map(e=>`<tr><td>${e.date.getFullYear()}年${esc(scheduleDate(e))}</td><td>${esc(e.time||'—')}</td><td>${esc(e.title)}</td><td>${esc(e.owner||'—')}</td><td>${esc(actualAudience(e))}</td><td>${esc([e.detail,e.confirmation_reason].filter(Boolean).join(' / '))}</td></tr>`).join('')}</table>
+      <p>要確認と表示された項目は原本に照合してください。</p>
+      <div class="foot">${esc(data.source_title)}（案）　印刷日 ${iso(TODAY)}</div>`;
+    window.print();
   }
   function printDuty() {
     const rows = [];
@@ -664,7 +811,10 @@
   const ACT = {
     go: el => go(el.dataset.tab),
     close: closeSheet,
-    ev: el => openEvent(el.dataset.id),
+    actualEv: el => openScheduleEvent(el.dataset.id),
+    yoteiView: el => { S.yoteiView = el.dataset.v; render(true); },
+    printGomi,
+    actualYear: el => { S.scheduleYear=Number(el.dataset.y); S.scheduleMonth='all'; S.filter='all'; render(true); },
     filter: el => { S.filter = el.dataset.f; render(false); },
     focus: el => { closeSheet(); go('map', { focus: el.dataset.id, layer: el.dataset.layer }); },
     swap: () => toast('交代のお願いを送りました。役員と同じ月の当番の世帯にLINEで届きます（デモ）'),
@@ -772,6 +922,10 @@
     if (e.target.id === 'cost') { S.cost = e.target.value; updateCost(); }
   });
   document.addEventListener('change', e => {
+    if (e.target.id === 'schedule-year') { S.scheduleYear=Number(e.target.value); S.scheduleMonth='all'; S.filter='all'; render(true); return; }
+    if (e.target.id === 'gomi-kind') { S.gomiKind = e.target.value; render(false); return; }
+    if (e.target.id === 'gomi-month') { S.gomiMonth = e.target.value; render(false); return; }
+    if (e.target.id === 'schedule-month') { S.scheduleMonth=e.target.value; render(false); return; }
     if (e.target.id === 'cost-shio') { S.costShio = e.target.value; updateCost(); }
     if (e.target.id === 'pt-photo') {
       const file = e.target.files[0];
@@ -825,6 +979,7 @@
     $('#tabs button[data-tab=line]').hidden = true;
   }
   const first = PARAMS.get('tab');
-  go(TABS.includes(first) ? first : TABS[0]);
+  go(TABS.includes(first) ? first : 'yotei');
+  if (LOCAL) loadYotei();
   if (!LOCAL && localStorage.getItem(PASS_KEY)) unlock(localStorage.getItem(PASS_KEY), true);
 })();

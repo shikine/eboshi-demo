@@ -219,3 +219,28 @@ body.in-line #tabs { grid-template-columns: repeat(5, 1fr); }
   #print th { background: #eee; }
   #print .foot { margin-top: 4mm; font-size: 9pt; }
 }
+
+/* 年間予定（確認版）。元の画面の色・カード配置を維持。 */
+.schedule-picker{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:10px}
+.schedule-picker label{min-width:0;display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:700}
+.schedule-picker select{font-size:15px;min-height:43px;padding:7px 6px}
+.source-card .row{align-items:flex-start}
+.tag.draft{background:#8c621b;padding:3px 8px}
+.tag.review{background:#ab481c}
+.schedule-alert{background:#fff4d8;border:1px solid #e8c777;color:#664617;font-size:14px;border-radius:9px;padding:9px 10px;margin-top:10px}
+.schedule-tags{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0}
+.actual-ev{min-height:78px;align-items:center}
+.actual-ev.needs-check{border-left:4px solid #b56525}
+.actual-ev .sub{font-size:14px}
+.schedule-rules summary{cursor:pointer;font-size:15px;font-weight:700;color:var(--pri);padding:3px 0}
+.rule-entry{padding:8px 0;border-bottom:1px solid var(--line)}
+.schedule-count{font-size:14px;color:var(--sub);margin-bottom:8px}
+#view .actual-ev:focus-visible,#view select:focus-visible,#view .filters button:focus-visible{outline:3px solid #66a393;outline-offset:2px}
+#view .filters button{min-height:34px}
+@media(max-width:360px){.schedule-picker{grid-template-columns:1fr}.brand{gap:5px}.demo-badge{font-size:10px}}
+
+/* 予定タブの切り替え（区の予定／ごみ収集） */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#e9e5d9;border-radius:12px;padding:4px;margin-bottom:12px}
+.seg button{border:0;background:none;border-radius:9px;min-height:44px;font-size:16px;font-weight:700;color:var(--sub)}
+.seg button.on{background:#fff;color:var(--pri);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.ev.gomi{min-height:0;align-items:center}
