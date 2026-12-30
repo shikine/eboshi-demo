@@ -277,11 +277,15 @@
     const last = GOMI.map(g => g.to).sort().pop();
     return last ? `${ymLabel(last.slice(0, 7))}までの分を載せています。その先は町の新年度の計画表が出てから追加します。` : 'ごみ収集日は未登録です。';
   }
+  // 今日以降で最初の収集日のカード（データがなければ出さない）。
+  function nextGomiCard(label, foot = '') {
+    const all = gomiRows(), first = all.find(r => r.date >= TODAY);
+    if (!first) return '';
+    return `<div class="card next"><div class="sub">${label}（${dayWord(first.date)}）</div><div class="big">${fmt(first.date)}</div>${all.filter(r => r.iso === first.iso).map(r => `<div>${GOMI_ICON[r.id] || ''} ${esc(r.title)}${r.time ? `　${esc(r.time)}` : ''}</div>`).join('')}${foot}</div>`;
+  }
   function renderGomi() {
     const all = gomiRows(), rows = selectedGomi(), kinds = [...new Map(GOMI.flatMap(g => g.kinds).map(k => [k.id, k])).values()];
-    const first = all.find(r => r.date >= TODAY);
-    let html = `<h2>ごみ収集</h2>`;
-    if (first) html += `<div class="card next"><div class="sub">次の収集（${dayWord(first.date)}）</div><div class="big">${fmt(first.date)}</div>${all.filter(r => r.iso === first.iso).map(r => `<div>${GOMI_ICON[r.id] || ''} ${esc(r.title)}${r.time ? `　${esc(r.time)}` : ''}</div>`).join('')}</div>`;
+    let html = `<h2>ごみ収集</h2>` + nextGomiCard('次の収集');
     html += `<div class="card"><b>種類ごとの次の日</b><table class="t">${kinds.map(k => {
       const n = all.find(r => r.id === k.id && r.date >= TODAY);
       return `<tr><td>${GOMI_ICON[k.id] || ''} ${esc(k.title)}</td><td>${n ? fmt(n.date) : '未登録'}</td></tr>`; }).join('')}</table></div>
@@ -313,6 +317,7 @@
   function renderKuYotei() {
     const y=S.scheduleYear, data=REAL_SCHEDULES[String(y)], rows=selectedScheduleRows();
     let html=`<h2>区の予定</h2>
+      ${nextGomiCard('次のごみ', '<button class="ghost small" style="margin-top:10px" data-act="yoteiView" data-v="gomi">ごみ収集日をすべて見る</button>')}
       <div class="card schedule-picker">
         <label for="schedule-year"><span>年度（暦年）</span><select class="field" id="schedule-year">${scheduleYears().map(v=>`<option value="${v}" ${v===y?'selected':''}>${reiwa(v)}（${v}）${REAL_SCHEDULES[String(v)]?'':' 未登録'}</option>`).join('')}</select></label>
         <label for="schedule-month"><span>月</span><select class="field" id="schedule-month"><option value="all" ${S.scheduleMonth==='all'?'selected':''}>年間すべて</option>${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${S.scheduleMonth===String(i+1)?'selected':''}>${i+1}月</option>`).join('')}</select></label>
